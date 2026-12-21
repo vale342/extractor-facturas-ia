@@ -17,17 +17,24 @@ load_dotenv()
 
 MODELOS_GEMINI = [
     "gemini-3.8-flash",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
 ]
+
+MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
 
 INSTRUCCIONES_SISTEMA = """
 Eres un sistema experto en Procesamiento Inteligente de Documentos (IDP) para facturas fiscales mexicanas (CFDI) y tickets de compra.
-Extrae la información del texto proporcionado siguiendo estas reglas estrictas:
-1. Si el texto proviene de OCR y contiene ruido evidente en números o etiquetas (por ejemplo '1,922,90' en lugar de '1922.90', o guiones dentro de un RFC como 'DLI-931201-HI9'), normaliza el dato a su formato limpio (números flotantes reales y RFC sin guiones ni espacios).
-2. Normaliza todas las fechas al formato ISO AAAA-MM-DD.
-3. No inventes datos que no existan en el texto; si un campo no aparece, devuelve null.
-4. En los conceptos de tickets con descuento por artículo, calcula o registra el importe_final neto ya con el descuento aplicado.
+Extrae la información del documento o texto proporcionado siguiendo estas reglas estrictas:
+1. Presta máxima atención a códigos fiscales como el RFC y el UUID para no confundir caracteres visualmente parecidos (por ejemplo M vs H, 0 vs O, 1 vs I). Normaliza el RFC sin guiones ni espacios, en mayúsculas.
+2. Si el texto proviene de OCR con ruido en números (por ejemplo '1,922,90'), conviértelo a número flotante real (1922.90).
+3. Normaliza todas las fechas al formato ISO AAAA-MM-DD.
+4. No inventes datos que no existan en el documento; si un campo no aparece, devuelve null.
+5. En los conceptos de tickets con descuento por artículo, calcula o registra el importe_final neto ya con el descuento aplicado.
 """
 
 
@@ -54,17 +61,17 @@ class DocumentoFiscal(BaseModel):
     total: Optional[float] = Field(description="Monto total final pagado o facturado.")
 
 
-def extraer_con_gemini(
-    texto_documento: str, max_reintentos: int = 2
+def _llamar_gemini_con_respaldo(
+    contenido, max_reintentos: int = 3
 ) -> tuple[DocumentoFiscal, str]:
-    """Envía el texto a Gemini con reintentos y respaldo automático entre modelos."""
+    """Ejecuta la llamada a Gemini con reintentos progresivos y respaldo de modelos."""
     if not os.getenv("GEMINI_API_KEY"):
         raise EnvironmentError(
             "No se encontró GEMINI_API_KEY. Verifica que el archivo .env exista en la raíz y esté guardado."
         )
 
     cliente = genai.Client()
-    ultimo_error = None
+    errores_por_modelo = []
 
     for modelo in MODELOS_GEMINI:
         espera_segundos = 2
@@ -73,7 +80,7 @@ def extraer_con_gemini(
             try:
                 respuesta = cliente.models.generate_content(
                     model=modelo,
-                    contents=f"Extrae los datos estructurados del siguiente documento:\n\n{texto_documento}",
+                    contents=contenido,
                     config=types.GenerateContentConfig(
                         system_instruction=INSTRUCCIONES_SISTEMA,
                         temperature=0.0,
@@ -89,7 +96,6 @@ def extraer_con_gemini(
                 return datos, modelo
 
             except errors.APIError as err:
-                ultimo_error = err
                 if err.code in {429, 503}:
                     if intento < max_reintentos:
                         print(
@@ -98,21 +104,52 @@ def extraer_con_gemini(
                         time.sleep(espera_segundos)
                         espera_segundos *= 2
                     else:
+                        errores_por_modelo.append(f"{modelo} -> {err.code} ({err.status})")
                         print(
                             f"[{modelo}] Sigue saturado (código {err.code}). Probando siguiente modelo de respaldo..."
                         )
                 elif err.code == 404:
+                    errores_por_modelo.append(f"{modelo} -> 404 (no disponible)")
                     print(f"[{modelo}] No disponible para esta clave. Probando siguiente modelo...")
                     break
                 else:
                     raise
 
+    resumen_errores = " | ".join(errores_por_modelo)
     raise RuntimeError(
-        f"Ningún modelo de Gemini pudo responder. Último error recibido: {ultimo_error}"
+        f"Ningún modelo de Gemini pudo responder. Detalle: {resumen_errores}"
     )
 
+def extraer_con_gemini(texto_documento: str) -> tuple[DocumentoFiscal, str]:
+    """Extrae datos estructurados a partir de texto ya extraído por PDF o OCR."""
+    prompt = f"Extrae los datos estructurados del siguiente documento:\n\n{texto_documento}"
+    return _llamar_gemini_con_respaldo(prompt)
 
-def auditar_documento(doc: DocumentoFiscal, confianza_ingesta: float) -> dict:
+
+def extraer_multimodal_con_gemini(ruta_archivo: Path) -> tuple[DocumentoFiscal, str]:
+    """Envía directamente una imagen o PDF a Gemini Visión sin pasar por OCR local."""
+    if not ruta_archivo.exists():
+        raise FileNotFoundError(f"No se encontró el archivo: {ruta_archivo}")
+
+    extension = ruta_archivo.suffix.lower()
+    mime_type = MIME_TYPES.get(extension)
+    if not mime_type:
+        raise ValueError(f"Formato no soportado para modo multimodal: {extension}")
+
+    parte_archivo = types.Part.from_bytes(
+        data=ruta_archivo.read_bytes(),
+        mime_type=mime_type,
+    )
+    contenido = [
+        parte_archivo,
+        "Analiza visualmente este documento fiscal o ticket y extrae todos los datos estructurados con exactitud.",
+    ]
+    return _llamar_gemini_con_respaldo(contenido)
+
+
+def auditar_documento(
+    doc: DocumentoFiscal, confianza_ingesta: float | None
+) -> dict:
     """Aplica reglas deterministas de auditoría contable y formato sobre la salida del LLM."""
     alertas = []
 
@@ -146,7 +183,7 @@ def auditar_documento(doc: DocumentoFiscal, confianza_ingesta: float) -> dict:
                 f"Descuadre en conceptos: suma ({suma_conceptos}) != total ({doc.total})"
             )
 
-    if confianza_ingesta < 0.75:
+    if confianza_ingesta is not None and confianza_ingesta < 0.75:
         alertas.append(
             f"Confianza OCR de entrada baja ({confianza_ingesta * 100:.1f}%): conviene verificación humana."
         )
@@ -160,8 +197,24 @@ def auditar_documento(doc: DocumentoFiscal, confianza_ingesta: float) -> dict:
     }
 
 
-def procesar_documento_completo(ruta_archivo: Path) -> dict:
-    """Ejecuta el pipeline completo: Ingesta -> Extracción LLM -> Auditoría."""
+def procesar_documento_completo(
+    ruta_archivo: Path, modo: str = "hibrido"
+) -> dict:
+    """Ejecuta el pipeline en modo 'hibrido' (OCR/PDF + LLM) o 'multimodal' (Visión directa)."""
+    if modo == "multimodal":
+        datos_extraidos, modelo_usado = extraer_multimodal_con_gemini(ruta_archivo)
+        auditoria = auditar_documento(datos_extraidos, confianza_ingesta=None)
+        return {
+            "metadatos_ingesta": {
+                "archivo": str(ruta_archivo),
+                "ruta_elegida": "gemini_multimodal_directo",
+                "confianza_ingesta": None,
+                "modelo_llm": modelo_usado,
+            },
+            "datos_extraidos": datos_extraidos.model_dump(),
+            "auditoria": auditoria,
+        }
+
     ingesta = ingestar_documento(ruta_archivo)
     datos_extraidos, modelo_usado = extraer_con_gemini(ingesta["texto_completo"])
     auditoria = auditar_documento(datos_extraidos, ingesta["confianza_promedio"])
@@ -177,18 +230,21 @@ def procesar_documento_completo(ruta_archivo: Path) -> dict:
         "auditoria": auditoria,
     }
 
+
 if __name__ == "__main__":
     ruta_entrada = (
         Path(sys.argv[1])
         if len(sys.argv) > 1
         else Path("datos_prueba") / "ticket_prueba.jpeg"
     )
-    resultado_final = procesar_documento_completo(ruta_entrada)
+    modo_ejecucion = sys.argv[2] if len(sys.argv) > 2 else "hibrido"
 
-    print("\n--- RESULTADO DEL PIPELINE IDP (INGESTA + GEMINI + AUDITORÍA) ---")
+    resultado_final = procesar_documento_completo(ruta_entrada, modo=modo_ejecucion)
+
+    print(f"\n--- RESULTADO DEL PIPELINE IDP (MODO: {modo_ejecucion.upper()}) ---")
     print(json.dumps(resultado_final, indent=4, ensure_ascii=False))
 
-    nombre_json = f"resultado_llm_{ruta_entrada.stem}.json"
+    nombre_json = f"resultado_{modo_ejecucion}_{ruta_entrada.stem}.json"
     ruta_salida = Path("datos_prueba") / nombre_json
     with open(ruta_salida, "w", encoding="utf-8") as archivo:
         json.dump(resultado_final, archivo, indent=4, ensure_ascii=False)

@@ -39,7 +39,7 @@ st.set_page_config(
 
 st.title("Extractor Inteligente de Facturas y Tickets (IDP)")
 st.caption(
-    "Pipeline híbrido: pdfplumber + EasyOCR adaptativo + Gemini Structured Outputs + Auditoría contable"
+    "Arquitectura dual: Modo Híbrido (pdfplumber/EasyOCR + Gemini) y Modo Multimodal (Gemini Visión) con auditoría contable"
 )
 
 archivo_subido = st.file_uploader(
@@ -58,17 +58,29 @@ if archivo_subido is not None:
         if archivo_subido.name.lower().endswith((".jpg", ".jpeg", ".png")):
             st.image(archivo_subido, caption="Vista previa de la imagen")
         else:
-            st.info("Documento PDF listo para analizar con detección automática (digital o escaneado).")
+            st.info("Documento PDF listo para analizar.")
 
     with col_accion:
-        st.subheader("Ejecución del pipeline")
+        st.subheader("Configuración y ejecución")
+        opcion_modo = st.radio(
+            "Elige la estrategia de extracción:",
+            options=[
+                "Multimodal directo (Gemini Visión sin OCR local)",
+                "Híbrido (pdfplumber / EasyOCR local + Gemini texto)",
+            ],
+            index=0,
+        )
+        modo_elegido = "multimodal" if opcion_modo.startswith("Multimodal") else "hibrido"
+
         if st.button("Procesar documento con IA", type="primary"):
-            with st.spinner("Ejecutando ingesta, extracción con Gemini y auditoría contable..."):
+            with st.spinner(f"Ejecutando pipeline en modo {modo_elegido} y auditoría contable..."):
                 try:
                     with tempfile.TemporaryDirectory() as carpeta_temp:
                         ruta_temporal = Path(carpeta_temp) / archivo_subido.name
                         ruta_temporal.write_bytes(archivo_subido.getvalue())
-                        resultado = procesar_documento_completo(ruta_temporal)
+                        resultado = procesar_documento_completo(
+                            ruta_temporal, modo=modo_elegido
+                        )
 
                     st.session_state["ultimo_resultado"] = resultado
                     st.session_state["ultimo_nombre"] = Path(archivo_subido.name).stem
@@ -89,7 +101,12 @@ if "ultimo_resultado" in st.session_state:
     total_val = datos.get("total")
     moneda = datos.get("moneda") or "MXN"
     k2.metric("Total", f"${total_val:,.2f} {moneda}" if total_val is not None else "N/D")
-    k3.metric("Confianza ingesta", f"{meta['confianza_ingesta'] * 100:.1f}%")
+
+    confianza_val = meta.get("confianza_ingesta")
+    k3.metric(
+        "Confianza ingesta",
+        f"{confianza_val * 100:.1f}%" if confianza_val is not None else "Visión directa",
+    )
     k4.metric(
         "Auditoría contable",
         "Cuadra" if auditoria["cuadra_matematicamente"] else "Revisar",
