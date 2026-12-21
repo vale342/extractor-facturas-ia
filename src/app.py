@@ -1,6 +1,8 @@
 import csv
+import importlib.util
 import io
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -11,7 +13,15 @@ RUTA_SRC = Path(__file__).resolve().parent
 if str(RUTA_SRC) not in sys.path:
     sys.path.insert(0, str(RUTA_SRC))
 
+try:
+    if "GEMINI_API_KEY" in st.secrets and not os.getenv("GEMINI_API_KEY"):
+        os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    pass
+
 from extractor_llm import procesar_documento_completo
+
+OCR_LOCAL_DISPONIBLE = importlib.util.find_spec("easyocr") is not None
 
 
 def formatear_monto(valor: float | None, moneda: str = "MXN") -> str:
@@ -72,7 +82,19 @@ if archivo_subido is not None:
         )
         modo_elegido = "multimodal" if opcion_modo.startswith("Multimodal") else "hibrido"
 
+        if not OCR_LOCAL_DISPONIBLE:
+            st.caption(
+                "Entorno en la nube ligero activo: los PDFs digitales soportan ambos modos y las imágenes se procesan con Gemini Visión."
+            )
+
         if st.button("Procesar documento con IA", type="primary"):
+            es_imagen = archivo_subido.name.lower().endswith((".jpg", ".jpeg", ".png"))
+            if modo_elegido == "hibrido" and es_imagen and not OCR_LOCAL_DISPONIBLE:
+                st.info(
+                    "EasyOCR local no está cargado en este servidor ligero; redirigiendo la imagen a Gemini Visión (Multimodal)."
+                )
+                modo_elegido = "multimodal"
+
             with st.spinner(f"Ejecutando pipeline en modo {modo_elegido} y auditoría contable..."):
                 try:
                     with tempfile.TemporaryDirectory() as carpeta_temp:
