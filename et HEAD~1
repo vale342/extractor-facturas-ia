@@ -1,0 +1,12 @@
+[33mcommit 4bc99276ee06a7c7a23a66993e0d5bf511c9b53b[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: Valentina <valetrujillo126@gmail.com>
+Date:   Sun Dec 20 19:51:39 2026 -0600
+
+    Agrega extraccion estructurada con Gemini, Pydantic, resiliencia y auditoria contable (Semana 3)
+
+ .env.example          |   1 [32m+[m
+ .vscode/settings.json |   3 [32m+[m
+ README.md             |  15 [32m++[m[31m--[m
+ requirements.txt      | Bin [31m1234[m -> [32m2054[m bytes
+ src/extractor_llm.py  | 196 [32m++++++++++++++++++++++++++++++++++++++++++++++++++[m
+ 5 files changed, 208 insertions(+), 7 deletions(-)
