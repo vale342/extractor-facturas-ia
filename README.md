@@ -14,6 +14,8 @@ Sistema modular en Python para Procesamiento Inteligente de Documentos (IDP) ori
 | Enrutador IDP | `src/ingesta_documentos.py` | Detecta automáticamente PDFs digitales, PDFs escaneados e imágenes con estrategia adaptativa de OCR. |
 | Extracción LLM y Auditoría | `src/extractor_llm.py` | Soporta **modo híbrido** (texto + LLM) y **modo multimodal** (Gemini Visión directa) con Pydantic, reintentos, respaldo automático de modelos (`gemini-3.8-flash` → `gemini-3.5-flash-lite`) y auditoría contable. |
 | Interfaz web | `src/app.py` | Aplicación interactiva en Streamlit con selector de estrategia, semáforo *Human-in-the-Loop* y exportación a JSON y CSV. |
+| API REST | `src/api.py` | Microservicio en FastAPI con endpoints `GET /health` y `POST /api/v1/extraer` más documentación interactiva Swagger UI. |
+| Pruebas y Contenedor | `tests/` y `Dockerfile` | Batería de 10 pruebas unitarias con `pytest` y empaquetado ligero en Docker listo para producción. |
 
 ## Hallazgos experimentales (Benchmark en ticket térmico)
 
@@ -28,4 +30,5 @@ Sistema modular en Python para Procesamiento Inteligente de Documentos (IDP) ori
 4. Copiar `.env.example` a `.env` y colocar tu clave `GEMINI_API_KEY` de Google AI Studio.
 5. Ejecutar por consola (modo `hibrido` o `multimodal`): `python src/extractor_llm.py datos_prueba/ticket_prueba.jpeg multimodal`
 6. Lanzar la interfaz web en el navegador: `streamlit run src/app.py`
-7. Con `pytest -v` para correr las pruebas unitarias
+7. Levantar la API REST con Swagger UI (`/docs`): `uvicorn src.api:app --reload`
+8. Ejecutar las pruebas automatizadas: `pytest -v`
