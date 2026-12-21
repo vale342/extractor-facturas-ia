@@ -2,6 +2,8 @@
 
 Sistema modular en Python para Procesamiento Inteligente de Documentos (IDP) orientado a la extracción, normalización y auditoría automática de facturas fiscales (CFDI) y tickets de compra.
 
+**Demo interactiva en vivo:** [Abrir Extractor Inteligente de Facturas (IDP)](https://tu-url-aqui.streamlit.app)
+
 ## Arquitectura y módulos
 
 | Módulo | Archivo | Función |
@@ -22,7 +24,8 @@ Sistema modular en Python para Procesamiento Inteligente de Documentos (IDP) ori
 
 1. Crear entorno virtual: `python -m venv venv`
 2. Activar entorno virtual en Windows: `.\venv\Scripts\Activate.ps1`
-3. Instalar dependencias: `pip install -r requirements.txt`
+3. Instalar dependencias: `pip install -r requirements-local.txt`
 4. Copiar `.env.example` a `.env` y colocar tu clave `GEMINI_API_KEY` de Google AI Studio.
 5. Ejecutar por consola (modo `hibrido` o `multimodal`): `python src/extractor_llm.py datos_prueba/ticket_prueba.jpeg multimodal`
 6. Lanzar la interfaz web en el navegador: `streamlit run src/app.py`
+7. Con `pytest -v` para correr las pruebas unitarias
