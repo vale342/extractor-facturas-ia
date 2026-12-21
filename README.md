@@ -2,7 +2,7 @@
 
 Sistema modular en Python para Procesamiento Inteligente de Documentos (IDP) orientado a la extracción, normalización y auditoría automática de facturas fiscales (CFDI) y tickets de compra.
 
-**Demo interactiva en vivo:** [Abrir Extractor Inteligente de Facturas (IDP)](https://tu-url-aqui.streamlit.app)
+**Demo interactiva en vivo:** [Abrir Extractor Inteligente de Facturas (IDP)](https://extractor-facturas-ia-vale.streamlit.app/)
 
 ## Arquitectura y módulos
 
